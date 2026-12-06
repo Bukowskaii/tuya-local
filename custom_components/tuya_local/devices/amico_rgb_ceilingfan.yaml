@@ -56,9 +56,21 @@ entities:
       - id: 20
         name: switch
         type: boolean
+      # Setting a colour temperature switches the device back to white mode;
+      # dp 22/23 writes alone leave it in scene or colour mode.
       - id: 21
-        name: work_mode
+        name: color_mode
         type: string
+        mapping:
+          - dps_val: white
+            value: color_temp
+          - dps_val: colour
+            value: Colour
+          - dps_val: scene
+            value: Scene
+          - dps_val: music
+            value: Music
+            hidden: true
       - id: 22
         name: brightness
         type: integer
