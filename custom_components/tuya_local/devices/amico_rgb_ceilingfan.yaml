@@ -76,6 +76,11 @@ entities:
           - target_range:
               min: 2700
               max: 7000
+      # Real-time preview data from the app. Write-only.
+      - id: 28
+        name: control_data
+        type: string
+        optional: true
   # RGB light. Its on/off is bit 1 of dp 51 (bit 0 is white, bit 2 is
   # always set), so it can be on together with the white light. dp 51
   # layout: [switch bits 2B][H 2B][S 2B][V 2B][white bright 2B][white temp
@@ -223,18 +228,20 @@ entities:
         range:
           min: 0
           max: 86400
-  - entity: time
+  - entity: number
     name: Fan timer
     translation_key: timer
+    class: duration
     category: config
     dps:
       - id: 64
         type: integer
         optional: true
-        name: minute
+        name: value
+        unit: min
         range:
           min: 0
-          max: 1440
+          max: 540
   - entity: switch
     translation_key: sound
     category: config
@@ -254,6 +261,17 @@ entities:
     hidden: true
     dps:
       - id: 33
+        type: base64
+        optional: true
+        name: value
+  # dp 36 (mix_light_scene): white + colour scene mixing. Not seen in use.
+  - entity: text
+    name: Mix scene
+    category: config
+    icon: "mdi:palette"
+    hidden: true
+    dps:
+      - id: 36
         type: base64
         optional: true
         name: value
