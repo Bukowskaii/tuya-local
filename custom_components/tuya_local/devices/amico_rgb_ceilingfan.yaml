@@ -1,0 +1,270 @@
+# Ceiling fan with separate white (CCT) and RGB light channels.
+#
+# Push-only dps: this firmware never includes dps 33, 35 and 51 in status
+# replies, and ignores UPDATEDPS and named DP_QUERY requests for them. It
+# only sends them when they change. After a restart their values are
+# unknown, so entities that write them through a mask (the RGB light on/off
+# and colour) fail with "Cannot mask unknown current value" until the device
+# has sent dp 51 at least once.
+#
+# Writing dp 22 (white brightness) or dp 23 (white colour temperature) makes
+# the device push dp 51, even when the value is unchanged. For that reason
+# the white light writes dps 20, 22 and 23 directly instead of using the
+# dp 51 white bit: it always works, and any change to it also refreshes dp
+# 51 for the RGB light. The hidden "White brightness" number below exists
+# so that an automation can do the same refresh without turning the light
+# on, for example when Home Assistant starts. Note that the device switches
+# to white only (clearing the RGB bit of dp 51) on any dp 22 or dp 23
+# write, including that refresh.
+name: Ceiling fan light
+products:
+  - id: epxbtfbifjnabfjs
+    manufacturer: Amico
+    model: 52" flush mount RGB ceiling fan
+entities:
+  - entity: fan
+    translation_only_key: fan_with_presets
+    dps:
+      - id: 60
+        name: switch
+        type: boolean
+      # The device rejects "sleep"; the app only offers these two.
+      - id: 61
+        name: preset_mode
+        type: string
+        optional: true
+        mapping:
+          - dps_val: fresh
+            value: fresh
+          - dps_val: nature
+            value: nature
+      - id: 62
+        name: speed
+        type: integer
+        optional: true
+        range:
+          min: 1
+          max: 6
+      - id: 63
+        name: direction
+        type: string
+        optional: true
+  # White light. dp 20 is the master power for both channels, so turning
+  # this off also turns the RGB light off.
+  - entity: light
+    dps:
+      - id: 20
+        name: switch
+        type: boolean
+      - id: 21
+        name: work_mode
+        type: string
+      - id: 22
+        name: brightness
+        type: integer
+        range:
+          min: 10
+          max: 1000
+      - id: 23
+        name: color_temp
+        type: integer
+        optional: true
+        range:
+          min: 0
+          max: 1000
+        mapping:
+          - target_range:
+              min: 2700
+              max: 7000
+  # RGB light. Its on/off is bit 1 of dp 51 (bit 0 is white, bit 2 is
+  # always set), so it can be on together with the white light. dp 51
+  # layout: [switch bits 2B][H 2B][S 2B][V 2B][white bright 2B][white temp
+  # 2B]. Needs a known dp 51 value, see the note at the top. When dp 20 is
+  # off the RGB channel is dark too, but this entity still reports its own
+  # dp 51 bit.
+  - entity: light
+    translation_key: backlight
+    dps:
+      - id: 51
+        name: switch
+        type: base64
+        optional: true
+        mask: "000200000000000000000000"
+        mapping:
+          - dps_val: null
+            value: false
+            hidden: true
+      - id: 24
+        name: std_rgbhsv
+        type: hex
+        optional: true
+        format:
+          - name: h
+            bytes: 2
+            range:
+              min: 0
+              max: 360
+          - name: s
+            bytes: 2
+            range:
+              min: 0
+              max: 1000
+          - name: v
+            bytes: 2
+            range:
+              min: 0
+              max: 1000
+      - id: 51
+        type: base64
+        optional: true
+        force: true
+        name: rgbhsv
+        format:
+          - name: sw
+            bytes: 2
+          - name: h
+            bytes: 2
+            range:
+              min: 0
+              max: 360
+          - name: s
+            bytes: 2
+            range:
+              min: 0
+              max: 1000
+          - name: v
+            bytes: 2
+            range:
+              min: 0
+              max: 1000
+          - name: wb
+            bytes: 2
+          - name: wc
+            bytes: 2
+      # Music mode frames (M HHHH SSSS VVVV BBBB TTTT), sent by the app
+      # from the phone microphone. Send-only.
+      - id: 27
+        name: music_data
+        type: string
+        optional: true
+  - entity: number
+    name: White brightness
+    category: config
+    icon: "mdi:refresh"
+    hidden: true
+    dps:
+      - id: 22
+        name: value
+        type: integer
+        range:
+          min: 10
+          max: 1000
+  - entity: select
+    translation_key: scene
+    category: config
+    dps:
+      - id: 25
+        type: hex
+        name: option
+        optional: true
+        mapping:
+          - dps_val: "04464602007803e803e800000000464602007803e8000a00000000"
+            value: Color cycle
+          - dps_val: "1446460200ae03e803e80000000046460200b4012c03e8000000004\
+              6460200b4003203e800000000"
+            value: Blue spiral
+          - dps_val: "1c4646020104032003e800000000464602011802bc03e8000000004\
+              64602011303e803e800000000"
+            value: Rainbow wipe
+          - dps_val: "1746460200f003e803e80000000046460200dc02bc03e800000000"
+            value: Rainbow scroll
+          - dps_val: "05464601000003e803e800000000464601007803e803e8000000004\
+              6460100f003e803e800000000464601003d03e803e800000000464601\
+              00ae03e803e800000000464601011303e803e800000000"
+            value: Aurora spiral
+          - dps_val: "06464601000003e803e800000000464601007803e803e8000000004\
+              6460100f003e803e800000000"
+            value: Color jump
+          - dps_val: "07464602000003e803e800000000464602007803e803e8000000004\
+              6460200f003e803e800000000464602003d03e803e800000000464602\
+              00ae03e803e800000000464602011303e803e800000000"
+            value: Color strobe
+          - dps_val: "225a5a0100f003e803e8000000005a5a01003d03e803e8000000004\
+              64601000003e803e8000000005a5a0100ae03e803e8000000005a5a01\
+              011303e803e800000000464601007803e803e800000000"
+            value: Pastel scroll
+          - dps_val: "28464601011303e803e800000000464601001e03e803e800000000"
+            value: Mixed scroll
+          - dps_val: "20646401003d03e803e800000000646401007803e803e8000000005\
+              a5a01011303e803e8000000005a5a0100ae03e803e800000000646401\
+              003201f403e800000000646401000003e803e800000000"
+            value: Fast wipe
+          - dps_val: "15323202015e01f403e800000000323202011303e803e800000000"
+            value: Color burst
+          - dps_val: "1d646401000003e803e80000000064640100f003e803e8000000006\
+              46402007803e803e800000000646402003d03e803e800000000"
+            value: Burst strobe
+          - dps_val: "1e323201015e01f403e800000000323202003201f403e8000000003\
+              2320200a001f403e800000000"
+            value: Slow wipe
+          - dps_val: "1f46460100dc02bc03e800000000464602006e032002580000000046\
+              46020014038403e800000000464601012703e802ee0000000046460100\
+              000384028a00000000"
+            value: Tri-color scroll
+  - entity: time
+    name: Light timer
+    translation_key: timer
+    category: config
+    dps:
+      - id: 26
+        type: integer
+        optional: true
+        name: second
+        range:
+          min: 0
+          max: 86400
+  - entity: time
+    name: Fan timer
+    translation_key: timer
+    category: config
+    dps:
+      - id: 64
+        type: integer
+        optional: true
+        name: minute
+        range:
+          min: 0
+          max: 1440
+  - entity: switch
+    translation_key: sound
+    category: config
+    dps:
+      - id: 66
+        type: boolean
+        optional: true
+        name: switch
+  # Push-only (see the note at the top), so these are raw values written as
+  # a whole rather than masked selects/numbers.
+  # dp 33 layout: [version][mode: 0 default, 1 last state, 2 custom]
+  # [H 2B][S 2B][V 2B][brightness 2B][colour temp 2B].
+  - entity: text
+    name: Power-on state
+    category: config
+    icon: "mdi:power-settings"
+    hidden: true
+    dps:
+      - id: 33
+        type: base64
+        optional: true
+        name: value
+  # dp 35 layout: [version][fade on, ms 3B][fade off, ms 3B].
+  - entity: text
+    name: Switch gradient
+    category: config
+    icon: "mdi:gradient-horizontal"
+    hidden: true
+    dps:
+      - id: 35
+        type: base64
+        optional: true
+        name: value
