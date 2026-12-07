@@ -1,21 +1,17 @@
-# Ceiling fan with separate white (CCT) and RGB light channels.
+# Ceiling fan with a white (CCT) and an RGB light channel.
 #
-# Push-only dps: this firmware never includes dps 33, 35 and 51 in status
-# replies, and ignores UPDATEDPS and named DP_QUERY requests for them. It
-# only sends them when they change. After a restart their values are
-# unknown, so entities that write them through a mask (the RGB light on/off
-# and colour) fail with "Cannot mask unknown current value" until the device
-# has sent dp 51 at least once.
+# The light is exposed as one entity in either white or colour mode. dp 21
+# selects the mode and the device keeps the channels exclusive by itself:
+# white mode turns the RGB channel off and colour mode turns white off
+# (verified through dp 51, which reports both channel bits).
 #
-# Writing dp 22 (white brightness) or dp 23 (white colour temperature) makes
-# the device push dp 51, even when the value is unchanged. For that reason
-# the white light writes dps 20, 22 and 23 directly instead of using the
-# dp 51 white bit: it always works, and any change to it also refreshes dp
-# 51 for the RGB light. The hidden "White brightness" number below exists
-# so that an automation can do the same refresh without turning the light
-# on, for example when Home Assistant starts. Note that the device switches
-# to white only (clearing the RGB bit of dp 51) on any dp 22 or dp 23
-# write, including that refresh.
+# The app can also drive both channels together through dp 51
+# (white+RGB mix). That dp is push-only on this firmware (never in status
+# replies, ignores UPDATEDPS and DP_QUERY), so masked writes to it fail
+# after every restart; it is left unmapped.
+#
+# The remote's scenes are exposed through a separate select (dp 25);
+# choosing one switches dp 21 to scene by itself.
 name: Ceiling fan light
 products:
   - id: epxbtfbifjnabfjs
@@ -49,15 +45,11 @@ entities:
         name: direction
         type: string
         optional: true
-  # White light. dp 20 is the master power for both channels, so turning
-  # this off also turns the RGB light off.
   - entity: light
     dps:
       - id: 20
         name: switch
         type: boolean
-      # Setting a colour temperature switches the device back to white mode;
-      # dp 22/23 writes alone leave it in scene or colour mode.
       - id: 21
         name: color_mode
         type: string
@@ -65,9 +57,13 @@ entities:
           - dps_val: white
             value: color_temp
           - dps_val: colour
-            value: Colour
+            value: hs
+          # Scenes are chosen through the scene select.
           - dps_val: scene
             value: Scene
+            hidden: true
+          # Music mode needs frames on dp 27 (the app streams them from
+          # the phone microphone).
           - dps_val: music
             value: Music
             hidden: true
@@ -88,31 +84,8 @@ entities:
           - target_range:
               min: 2700
               max: 7000
-      # Real-time preview data from the app. Write-only.
-      - id: 28
-        name: control_data
-        type: string
-        optional: true
-  # RGB light. Its on/off is bit 1 of dp 51 (bit 0 is white, bit 2 is
-  # always set), so it can be on together with the white light. dp 51
-  # layout: [switch bits 2B][H 2B][S 2B][V 2B][white bright 2B][white temp
-  # 2B]. Needs a known dp 51 value, see the note at the top. When dp 20 is
-  # off the RGB channel is dark too, but this entity still reports its own
-  # dp 51 bit.
-  - entity: light
-    translation_key: backlight
-    dps:
-      - id: 51
-        name: switch
-        type: base64
-        optional: true
-        mask: "000200000000000000000000"
-        mapping:
-          - dps_val: null
-            value: false
-            hidden: true
       - id: 24
-        name: std_rgbhsv
+        name: rgbhsv
         type: hex
         optional: true
         format:
@@ -129,53 +102,18 @@ entities:
           - name: v
             bytes: 2
             range:
-              min: 0
+              min: 10
               max: 1000
-      - id: 51
-        type: base64
-        optional: true
-        force: true
-        name: rgbhsv
-        format:
-          - name: sw
-            bytes: 2
-          - name: h
-            bytes: 2
-            range:
-              min: 0
-              max: 360
-          - name: s
-            bytes: 2
-            range:
-              min: 0
-              max: 1000
-          - name: v
-            bytes: 2
-            range:
-              min: 0
-              max: 1000
-          - name: wb
-            bytes: 2
-          - name: wc
-            bytes: 2
-      # Music mode frames (M HHHH SSSS VVVV BBBB TTTT), sent by the app
-      # from the phone microphone. Send-only.
+      # Music mode frames (M HHHH SSSS VVVV BBBB TTTT). Send-only.
       - id: 27
         name: music_data
         type: string
         optional: true
-  - entity: number
-    name: White brightness
-    category: config
-    icon: "mdi:refresh"
-    hidden: true
-    dps:
-      - id: 22
-        name: value
-        type: integer
-        range:
-          min: 10
-          max: 1000
+      # Real-time preview data from the app. Write-only.
+      - id: 28
+        name: control_data
+        type: string
+        optional: true
   - entity: select
     translation_key: scene
     category: config
